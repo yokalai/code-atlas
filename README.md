@@ -11,7 +11,7 @@ See [`examples/atlas.html`](examples/atlas.html) (a toy order pipeline, source i
 ## Quick start
 
 ```sh
-pip install git+https://github.com/yoyotk21/code-atlas
+pip install git+https://github.com/yokalai/code-atlas
 
 cd your-repo
 code-atlas init     # writes docs/atlas.toml listing every class found
@@ -154,7 +154,7 @@ Nested members use dots: `[docs."Engine.run.helper"]`. A docs key that matches n
 ## CI
 
 ```yaml
-- run: pip install git+https://github.com/yoyotk21/code-atlas
+- run: pip install git+https://github.com/yokalai/code-atlas
 - run: code-atlas check   # fails on a stale page, dangling overlay entries, or arrows crossing boxes
 ```
 

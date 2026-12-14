@@ -1,0 +1,135 @@
+# Overlay for the demo `shop` package (examples/shop).
+#   code-atlas build --src examples/shop --overlay examples/atlas.toml --out examples/atlas.html
+#   code-atlas check --src examples/shop --overlay examples/atlas.toml --out examples/atlas.html
+#
+# Top-level keys must come before the first [table].
+title = "Shop order pipeline"
+ignore = [
+  "shop.models:*",            # plain data types (Item, Order, Receipt)
+  "shop.inventory:OutOfStock",
+  "shop.pipeline",            # try_order is shown on `cli` through extra_members
+]
+
+[page]
+default = "OrderPipeline.place_order"
+
+# ------------------------------------------------------------------ components
+
+[[component]]
+id = "cli"
+ref = "shop.cli"
+x = 300
+y = 20
+w = 340
+# try_order lives in shop.pipeline; shown here, tagged ·module
+extra_members = ["shop.pipeline:try_order"]
+
+[[component]]
+id = "pipeline"
+ref = "shop.pipeline:OrderPipeline"
+x = 300
+y = 220
+w = 340
+show_fields = true
+# a function nested inside place_order
+extra_members = ["place_order.rollback"]
+
+[[component]]
+id = "inventory"
+ref = "shop.inventory:InventoryService"
+x = 20
+y = 480
+w = 240
+
+[[component]]
+id = "gateway"
+ref = "shop.payments:PaymentGateway"
+x = 340
+y = 480
+w = 260
+
+[[component]]
+id = "notifier"
+ref = "shop.notify:Notifier"
+x = 680
+y = 480
+w = 280
+members = ["send_receipt"]   # an ordered allowlist; _render and __init__ stay off the diagram
+cols = 1
+
+[[component]]
+id = "card"
+ref = "shop.payments:CardGateway"
+x = 160
+y = 640
+w = 300
+hide = ["__init__"]
+
+[[component]]
+id = "fake"
+ref = "shop.payments:FakeGateway"
+x = 520
+y = 640
+w = 260
+label = "FakeGateway (tests)"
+
+# ------------------------------------------------------------------ edges
+# Paths are computed from the box geometry; only intent is written here.
+# "implements protocol" arrows (card -> gateway, fake -> gateway) are derived from the code.
+
+[[edge]]
+from = "cli"
+to = "pipeline"
+label = "try_order(...)"
+label2 = "place_order(order)"
+hot = true
+
+[[edge]]
+from = "pipeline"
+to = "inventory"
+label = "reserve / release"
+
+[[edge]]
+from = "pipeline"
+to = "gateway"
+label = "charge / refund"
+hot = true
+
+[[edge]]
+from = "pipeline"
+to = "notifier"
+label = "send_receipt"
+
+# waypoints force the path through (x, y) points; useful to keep a long arrow out of the middle
+[[edge]]
+from = "cli"
+to = "fake"
+label = "wires the default gateway"
+from_side = "right"
+to_side = "right"
+via = [[1000, 70], [1000, 697]]
+
+# ------------------------------------------------------------------ fallback docs
+# Used only where the code has no docstring ("Component" alone documents the box itself).
+
+[docs."CardGateway.refund"]
+text = "Ask the processor to return the money for one charge."
+notes = ["idempotent on the processor side"]
+
+[docs."InventoryService.release"]
+text = "Put previously reserved units back on the shelf."
+
+[docs."InventoryService.level"]
+text = "Units of one sku currently on the shelf (0 when unknown)."
+
+[docs."Notifier.send_receipt"]
+text = "Queue the receipt email for the customer."
+
+[docs."cli.main"]
+text = "Demo entry point: build the pipeline and place one order."
+
+[docs."cli.build_pipeline"]
+text = "Wire an inventory, a fake gateway and a notifier into an OrderPipeline."
+
+[docs."OrderPipeline.cancel"]
+text = "Refund the charge and return the stock."

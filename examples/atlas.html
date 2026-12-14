@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shop order pipeline</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one-screen app: slim top bar, diagram fills the rest, method docs in a popover. */
+:root {
+  --paper: #f3f5f2;
+  --card: #ffffff;
+  --ink: #1b2220;
+  --muted: #5d6965;
+  --line: #c4ccc8;
+  --accent: #1d6a86;
+  --accent-soft: #dcebf0;
+  --iface: #9a5f0e;
+  --iface-soft: #f6ead6;
+  --warn: #a8382a;
+  --tok-kw: #9b2f7d; --tok-str: #2c7a3a; --tok-com: #66726e; --tok-num: #a35410; --tok-def: #1d6a86;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #111614; --card: #19201e; --ink: #e2e8e5; --muted: #93a19c; --line: #34413d;
+    --accent: #6bb6d2; --accent-soft: #1b3440; --iface: #dca65e; --iface-soft: #3a2c17; --warn: #e5826f;
+    --tok-kw: #d99ac8; --tok-str: #9fd08f; --tok-com: #8a9893; --tok-num: #e3ae70; --tok-def: #6bb6d2;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #111614; --card: #19201e; --ink: #e2e8e5; --muted: #93a19c; --line: #34413d;
+  --accent: #6bb6d2; --accent-soft: #1b3440; --iface: #dca65e; --iface-soft: #3a2c17; --warn: #e5826f;
+  --tok-kw: #d99ac8; --tok-str: #9fd08f; --tok-com: #8a9893; --tok-num: #e3ae70; --tok-def: #6bb6d2;
+  color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.55;
+  display: flex; flex-direction: column; overflow: hidden; }
+code, .mono { font-family: var(--mono); font-size: 0.9em; }
+
+.bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; padding-block: 8px;
+  padding-top: max(8px, env(safe-area-inset-top, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1 { font-size: 17px; line-height: 1.3; margin: 0; letter-spacing: -0.01em; }
+.eyebrow { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.bar details { position: relative; font: 400 12.5px var(--mono); }
+.bar summary { color: var(--warn); cursor: pointer; }
+.dangling { position: absolute; z-index: 5; top: 100%; left: 0; margin: 4px 0 0; padding: 8px 12px 8px 30px; min-width: 240px; max-width: 80vw; max-height: 40vh; overflow: auto;
+  background: var(--card); border: 1px solid var(--line); border-radius: 6px; font: 400 12.5px var(--mono); color: var(--warn); }
+
+.stage { flex: 1; min-height: 0; display: flex;
+  padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.canvas { flex: 1; min-width: 0; position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow: auto; }
+.canvas svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+@media (max-width: 899.98px) {
+  .canvas svg { position: static; min-width: 900px; height: auto; }
+}
+
+/* SVG classes */
+.box { fill: var(--card); stroke: var(--ink); stroke-width: 1.2; }
+.protocol .box { fill: var(--iface-soft); stroke: var(--iface); stroke-dasharray: 5 3; }
+.module .box { fill: var(--paper); }
+.t-name { font: 600 14px var(--sans); fill: var(--ink); }
+.t-stereo { font: 500 10.5px var(--mono); fill: var(--iface); letter-spacing: 0.04em; }
+.t-file { font: 400 10.5px var(--mono); fill: var(--muted); }
+.t-field { font: 400 11px var(--mono); fill: var(--muted); }
+.sep { stroke: var(--line); stroke-width: 1; }
+.mrow rect { fill: transparent; rx: 3; }
+.mrow text { font: 400 11.5px var(--mono); fill: var(--ink); pointer-events: none; }
+.mrow { cursor: pointer; outline: none; }
+.mrow:hover rect, .mrow:focus-visible rect { fill: var(--accent-soft); }
+.mrow.on rect { fill: var(--accent); }
+.mrow.on text { fill: var(--card); }
+.hrow rect { fill: transparent; }
+.hrow text { pointer-events: none; }
+.hrow { cursor: pointer; outline: none; }
+.hrow:hover rect, .hrow:focus-visible rect { fill: var(--accent-soft); }
+.hrow.on rect { fill: var(--accent); }
+.hrow.on text { fill: var(--card); }
+.edge { fill: none; stroke: var(--muted); stroke-width: 1.3; }
+.edge.realize { stroke-dasharray: 5 4; stroke: var(--iface); }
+.edge.hot { stroke: var(--accent); stroke-width: 1.8; }
+.lbl { font: 400 11px var(--sans); fill: var(--muted); }
+.lbl.hot { fill: var(--accent); font-weight: 600; }
+.ah { fill: var(--muted); }
+.ah-hot { fill: var(--accent); }
+.ah-real { fill: var(--card); stroke: var(--iface); stroke-width: 1.2; }
+
+/* method popover */
+.pop { position: fixed; z-index: 10; left: 0; top: 0; width: max-content; max-width: min(340px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto;
+  background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 24px color-mix(in srgb, var(--ink) 22%, transparent);
+  padding: 14px 40px 14px 14px; display: grid; gap: 10px; min-width: 0; }
+.pop[hidden] { display: none; }
+.pop .x { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent;
+  color: var(--muted); font: 400 20px/1 var(--sans); cursor: pointer; }
+.pop .x:hover, .pop .x:focus-visible { background: var(--accent-soft); color: var(--accent); }
+.pop.wide { width: min(720px, 90vw); max-width: none; }
+.pop.sheet { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-width: none; max-height: 75vh; border-radius: 12px 12px 0 0; border-width: 1px 0 0;
+  padding-top: 14px; padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  padding-left: max(14px, env(safe-area-inset-left, 0px)); padding-right: calc(40px + env(safe-area-inset-right, 0px)); }
+.pop .kicker { font: 500 11px var(--mono); color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; }
+.pop .sig { font: 600 13px var(--mono); color: var(--accent); overflow-wrap: anywhere; }
+.pop p { margin: 0; font-size: 14px; }
+.pop .where { font: 400 12px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.pop ul { margin: 0; padding-left: 18px; font-size: 13.5px; color: var(--muted); }
+
+/* source code block in the method popover */
+.code { margin: 0; min-width: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); overflow: hidden; }
+.code-cap { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 4px 3px 10px; border-bottom: 1px solid var(--line); }
+.code-cap .where { min-width: 0; }
+.copy { flex: none; font: 500 11px var(--mono); color: var(--muted); background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 2px 9px; cursor: pointer; }
+.copy:hover, .copy:focus-visible { color: var(--accent); border-color: var(--accent); }
+.codewrap { max-height: 60vh; overflow: auto; }
+.pop.sheet .codewrap { max-height: 45vh; }
+.codewrap pre { margin: 0; padding: 8px 0; width: max-content; min-width: 100%; font: 400 12px/1.55 var(--mono); tab-size: 4; white-space: pre; color: var(--ink); }
+.codewrap code { font: inherit; display: block; padding-right: 14px; }
+.codewrap .l::before { content: attr(data-n); display: inline-block; box-sizing: border-box; width: calc(var(--gw, 2) * 1ch + 20px); margin-right: 8px; padding: 0 8px 0 10px;
+  text-align: right; color: var(--muted); background: var(--paper); border-right: 1px solid var(--line);
+  position: sticky; left: 0; -webkit-user-select: none; user-select: none; }
+.t-k { color: var(--tok-kw); } .t-s { color: var(--tok-str); } .t-c { color: var(--tok-com); font-style: italic; }
+.t-n { color: var(--tok-num); } .t-d { color: var(--tok-def); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12.5px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 22px; height: 0; border-top: 1.5px solid var(--muted); display: inline-block; }
+.sw.dash { border-top: 1.5px dashed var(--iface); }
+.sw.box { width: 16px; height: 11px; border: 1.3px dashed var(--iface); background: var(--iface-soft); border-radius: 2px; }
+
+/* status line, panel tags */
+.status { font: 400 12.5px var(--mono); color: var(--muted); margin: 0; }
+.muted { color: var(--muted); }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag { font: 500 11px var(--mono); padding: 1px 8px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); }
+@media (prefers-reduced-motion: no-preference) { .mrow rect { transition: fill .12s; } }
+</style>
+</head>
+<body>
+<header class="bar">
+  <h1>Shop order pipeline</h1>
+  <div class="eyebrow" id="eyebrow"></div>
+  <p class="status" id="status"></p>
+  <div class="legend">
+    <span><i class="sw"></i>calls / owns</span>
+    <span><i class="sw dash"></i>implements protocol</span>
+    <span><i class="sw box"></i>protocol</span>
+  </div>
+  <details id="dangling-box" hidden>
+    <summary id="dangling-count"></summary>
+    <ul class="dangling" id="dangling"></ul>
+  </details>
+</header>
+
+<main class="stage">
+  <div class="canvas" id="canvas">
+    <svg id="map" viewBox="0 0 1040 700" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Component map of the package">
+      <defs>
+        <marker id="a-call" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker>
+        <marker id="a-hot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah-hot"/></marker>
+        <marker id="a-real" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M1,1 L11,6 L1,11 z" class="ah-real"/></marker>
+      </defs>
+    </svg>
+  </div>
+</main>
+
+<div class="pop" id="pop" role="dialog" hidden>
+  <button type="button" class="x" id="pop-x" aria-label="Close">&times;</button>
+  <div id="pop-body" style="display:grid;gap:10px;min-width:0;grid-template-columns:minmax(0,1fr)"></div>
+</div>
+
+<script id="atlas-data" type="application/json">{"package": "shop", "source": "examples/shop", "lines": 191, "viewBox": [0, 0, 1180, 774], "components": [{"id": "cli", "key": "cli#", "name": "cli", "kind": "module", "doc": null, "doc_src": null, "notes": [], "bases": [], "line": 1, "implements": [], "implementedBy": [], "file": "cli.py", "x": 300, "y": 20, "w": 340, "h": 114, "cols": 1, "fields": [], "fieldsH": 0, "members": [{"k": "cli:build_pipeline", "name": "build_pipeline", "label": "build_pipeline() → OrderPipeline", "sig": "build_pipeline() → OrderPipeline", "async": false, "file": "cli.py", "line": 10, "start_line": 10, "source": "def build_pipeline() -\u003e OrderPipeline:\n    return OrderPipeline(InventoryService({\"mug\": 5}), FakeGateway(), Notifier())", "doc": "Wire an inventory, a fake gateway and a notifier into an OrderPipeline.", "doc_src": "overlay", "notes": []}, {"k": "cli:main", "name": "main", "label": "main()", "sig": "main() → None", "async": false, "file": "cli.py", "line": 14, "start_line": 14, "source": "def main() -\u003e None:\n    pipeline = build_pipeline()\n    receipt = try_order(pipeline, Order(\"o1\", \"a@example.com\", [Item(\"mug\", 2, 1200)]))\n    print(receipt)", "doc": "Demo entry point: build the pipeline and place one order.", "doc_src": "overlay", "notes": []}, {"k": "cli:try_order", "name": "try_order", "label": "try_order(pipeline, order)  ·module", "sig": "try_order(pipeline: OrderPipeline, order: Order) → Receipt | None", "async": false, "file": "pipeline.py", "line": 39, "start_line": 39, "source": "def try_order(pipeline: OrderPipeline, order: Order) -\u003e Receipt | None:\n    \"\"\"place_order, but None instead of an exception when the order cannot be filled.\"\"\"\n    try:\n        return pipeline.place_order(order)\n    except (OutOfStock, RuntimeError):\n        return None", "doc": "place_order, but None instead of an exception when the order cannot be filled.", "doc_src": "code", "notes": []}]}, {"id": "pipeline", "key": "pipeline#", "name": "OrderPipeline", "kind": "class", "doc": "Runs one order through inventory, payment and notification.", "doc_src": "code", "notes": [], "bases": [], "line": 10, "implements": [], "implementedBy": [], "file": "pipeline.py:10", "x": 300, "y": 220, "w": 340, "h": 198, "cols": 1, "fields": ["inventory: InventoryService", "gateway: PaymentGateway", "notifier: Notifier"], "fieldsH": 62, "members": [{"k": "pipeline:__init__", "name": "__init__", "label": "__init__(inventory, gateway, notifier)", "sig": "__init__(inventory: InventoryService, gateway: PaymentGateway, notifier: Notifier)", "async": false, "file": "pipeline.py", "line": 13, "start_line": 13, "source": "def __init__(self, inventory: InventoryService, gateway: PaymentGateway, notifier: Notifier):\n    self.inventory = inventory\n    self.gateway = gateway\n    self.notifier = notifier", "doc": null, "doc_src": null, "notes": []}, {"k": "pipeline:place_order", "name": "place_order", "label": "place_order(order) → Receipt", "sig": "place_order(order: Order) → Receipt", "async": false, "file": "pipeline.py", "line": 18, "start_line": 18, "source": "def place_order(self, order: Order) -\u003e Receipt:\n    \"\"\"Reserve stock, charge, notify. A failed charge puts the stock back.\"\"\"\n    self.inventory.reserve(order.items)\n\n    def rollback(err: Exception) -\u003e None:\n        self.inventory.release(order.items)\n        raise err\n\n    try:\n        charge_id = self.gateway.charge(order)\n    except RuntimeError as e:\n        rollback(e)\n    receipt = Receipt(order.id, charge_id, order.total_cents)\n    self.notifier.send_receipt(order.email, receipt)\n    return receipt", "doc": "Reserve stock, charge, notify. A failed charge puts the stock back.", "doc_src": "code", "notes": []}, {"k": "pipeline:cancel", "name": "cancel", "label": "cancel(order, receipt)", "sig": "cancel(order: Order, receipt: Receipt) → None", "async": false, "file": "pipeline.py", "line": 34, "start_line": 34, "source": "def cancel(self, order: Order, receipt: Receipt) -\u003e None:\n    self.gateway.refund(receipt.charge_id)\n    self.inventory.release(order.items)", "doc": "Refund the charge and return the stock.", "doc_src": "overlay", "notes": []}, {"k": "pipeline:place_order.rollback", "name": "place_order.rollback", "label": "rollback(err)  ·closure", "sig": "rollback(err: Exception) → None", "async": false, "file": "pipeline.py", "line": 22, "start_line": 22, "source": "def rollback(err: Exception) -\u003e None:\n    self.inventory.release(order.items)\n    raise err", "doc": null, "doc_src": null, "notes": []}]}, {"id": "inventory", "key": "inventory#", "name": "InventoryService", "kind": "class", "doc": "Tracks how many units of each sku are on the shelf.", "doc_src": "code", "notes": [], "bases": [], "line": 11, "implements": [], "implementedBy": [], "file": "inventory.py:11", "x": 20, "y": 480, "w": 240, "h": 136, "cols": 1, "fields": [], "fieldsH": 0, "members": [{"k": "inventory:__init__", "name": "__init__", "label": "__init__(stock)", "sig": "__init__(stock: dict[str, int] | None=None)", "async": false, "file": "inventory.py", "line": 14, "start_line": 14, "source": "def __init__(self, stock: dict[str, int] | None = None):\n    self.stock = dict(stock or {})", "doc": null, "doc_src": null, "notes": []}, {"k": "inventory:reserve", "name": "reserve", "label": "reserve(items)", "sig": "reserve(items: list[Item]) → None", "async": false, "file": "inventory.py", "line": 17, "start_line": 17, "source": "def reserve(self, items: list[Item]) -\u003e None:\n    \"\"\"Take the items off the shelf, or raise OutOfStock and take nothing.\"\"\"\n    for i in items:\n        if self.stock.get(i.sku, 0) \u003c i.qty:\n            raise OutOfStock(i.sku)\n    for i in items:\n        self.stock[i.sku] -= i.qty", "doc": "Take the items off the shelf, or raise OutOfStock and take nothing.", "doc_src": "code", "notes": []}, {"k": "inventory:release", "name": "release", "label": "release(items)", "sig": "release(items: list[Item]) → None", "async": false, "file": "inventory.py", "line": 25, "start_line": 25, "source": "def release(self, items: list[Item]) -\u003e None:\n    for i in items:\n        self.stock[i.sku] = self.stock.get(i.sku, 0) + i.qty", "doc": "Put previously reserved units back on the shelf.", "doc_src": "overlay", "notes": []}, {"k": "inventory:level", "name": "level", "label": "level(sku) → int", "sig": "level(sku: str) → int", "async": false, "file": "inventory.py", "line": 29, "start_line": 29, "source": "def level(self, sku: str) -\u003e int:\n    return self.stock.get(sku, 0)", "doc": "Units of one sku currently on the shelf (0 when unknown).", "doc_src": "overlay", "notes": []}]}, {"id": "gateway", "key": "gateway#", "name": "PaymentGateway", "kind": "protocol", "doc": "Anything that can take and return money for an order.", "doc_src": "code", "notes": [], "bases": ["Protocol"], "line": 9, "implements": [], "implementedBy": ["CardGateway", "FakeGateway (tests)"], "file": "payments.py:9", "x": 340, "y": 480, "w": 260, "h": 92, "cols": 1, "fields": [], "fieldsH": 0, "members": [{"k": "gateway:charge", "name": "charge", "label": "charge(order) → str", "sig": "charge(order: Order) → str", "async": false, "file": "payments.py", "line": 12, "start_line": 12, "source": "def charge(self, order: Order) -\u003e str: ...", "doc": null, "doc_src": null, "notes": []}, {"k": "gateway:refund", "name": "refund", "label": "refund(charge_id)", "sig": "refund(charge_id: str) → None", "async": false, "file": "payments.py", "line": 13, "start_line": 13, "source": "def refund(self, charge_id: str) -\u003e None: ...", "doc": null, "doc_src": null, "notes": []}]}, {"id": "notifier", "key": "notifier#", "name": "Notifier", "kind": "class", "doc": "Sends the customer their receipt.", "doc_src": "code", "notes": [], "bases": [], "line": 7, "implements": [], "implementedBy": [], "file": "notify.py:7", "x": 680, "y": 480, "w": 280, "h": 70, "cols": 1, "fields": [], "fieldsH": 0, "members": [{"k": "notifier:send_receipt", "name": "send_receipt", "label": "send_receipt(email, receipt)", "sig": "send_receipt(email: str, receipt: Receipt) → None", "async": false, "file": "notify.py", "line": 14, "start_line": 14, "source": "def send_receipt(self, email: str, receipt: Receipt) -\u003e None:\n    self.outbox.append((email, self._render(receipt)))", "doc": "Queue the receipt email for the customer.", "doc_src": "overlay", "notes": []}]}, {"id": "card", "key": "card#", "name": "CardGateway", "kind": "class", "doc": "Charges the customer's card through the payment processor.", "doc_src": "code", "notes": [], "bases": [], "line": 16, "implements": ["PaymentGateway"], "implementedBy": [], "file": "payments.py:16", "x": 160, "y": 640, "w": 300, "h": 114, "cols": 1, "fields": [], "fieldsH": 0, "members": [{"k": "card:charge", "name": "charge", "label": "charge(order) → str", "sig": "charge(order: Order) → str", "async": false, "file": "payments.py", "line": 23, "start_line": 23, "source": "def charge(self, order: Order) -\u003e str:\n    \"\"\"Charge the full order total and return the processor's charge id.\"\"\"\n    for attempt in range(self.retries + 1):\n        charge_id = self._post(\"/charges\", order.total_cents, attempt)\n        if charge_id:\n            return charge_id\n    raise RuntimeError(f\"charge for {order.id} failed\")", "doc": "Charge the full order total and return the processor's charge id.", "doc_src": "code", "notes": []}, {"k": "card:refund", "name": "refund", "label": "refund(charge_id)", "sig": "refund(charge_id: str) → None", "async": false, "file": "payments.py", "line": 31, "start_line": 31, "source": "def refund(self, charge_id: str) -\u003e None:\n    self._post(f\"/charges/{charge_id}/refund\", 0, 0)", "doc": "Ask the processor to return the money for one charge.", "doc_src": "overlay", "notes": ["idempotent on the processor side"]}, {"k": "card:_post", "name": "_post", "label": "_post(path, cents, attempt) → str", "sig": "_post(path: str, cents: int, attempt: int) → str", "async": false, "file": "payments.py", "line": 34, "start_line": 34, "source": "def _post(self, path: str, cents: int, attempt: int) -\u003e str:\n    return f\"ch_{path.strip('/').replace('/', '_')}_{cents}_{attempt}\"", "doc": null, "doc_src": null, "notes": []}]}, {"id": "fake", "key": "fake#", "name": "FakeGateway (tests)", "kind": "class", "doc": "Accepts everything and remembers it; for tests and local runs.", "doc_src": "code", "notes": [], "bases": [], "line": 38, "implements": ["PaymentGateway"], "implementedBy": [], "file": "payments.py:38", "x": 520, "y": 640, "w": 260, "h": 114, "cols": 1, "fields": [], "fieldsH": 0, "members": [{"k": "fake:__init__", "name": "__init__", "label": "__init__()", "sig": "__init__()", "async": false, "file": "payments.py", "line": 41, "start_line": 41, "source": "def __init__(self):\n    self.charges: dict[str, int] = {}", "doc": null, "doc_src": null, "notes": []}, {"k": "fake:charge", "name": "charge", "label": "charge(order) → str", "sig": "charge(order: Order) → str", "async": false, "file": "payments.py", "line": 44, "start_line": 44, "source": "def charge(self, order: Order) -\u003e str:\n    charge_id = f\"fake_{order.id}\"\n    self.charges[charge_id] = order.total_cents\n    return charge_id", "doc": null, "doc_src": null, "notes": []}, {"k": "fake:refund", "name": "refund", "label": "refund(charge_id)", "sig": "refund(charge_id: str) → None", "async": false, "file": "payments.py", "line": 49, "start_line": 49, "source": "def refund(self, charge_id: str) -\u003e None:\n    self.charges.pop(charge_id, None)", "doc": null, "doc_src": null, "notes": []}]}], "edges": [{"from": "cli", "to": "pipeline", "d": "M470,134 L470,220", "hot": true, "realize": false, "label": "try_order(...)", "label2": "place_order(order)", "lx": 480, "ly": 173.0, "anchor": "start", "ly2": 187.0}, {"from": "pipeline", "to": "inventory", "d": "M385,418 L385,449 L140,449 L140,480", "hot": false, "realize": false, "label": "reserve / release", "lx": 262.5, "ly": 441.0, "anchor": "middle"}, {"from": "pipeline", "to": "gateway", "d": "M470,418 L470,480", "hot": true, "realize": false, "label": "charge / refund", "lx": 480, "ly": 449.0, "anchor": "start"}, {"from": "pipeline", "to": "notifier", "d": "M555,418 L555,449 L820,449 L820,480", "hot": false, "realize": false, "label": "send_receipt", "lx": 687.5, "ly": 441.0, "anchor": "middle"}, {"from": "cli", "to": "fake", "d": "M640,77 L1000,77 L1000,697 L780,697", "hot": false, "realize": false, "label": "wires the default gateway", "lx": 1010.0, "ly": 387.0, "anchor": "start"}, {"from": "card", "to": "gateway", "d": "M310,640 L310,606 L427,606 L427,572", "hot": false, "realize": true}, {"from": "fake", "to": "gateway", "d": "M650,640 L650,606 L513,606 L513,572", "hot": false, "realize": true}], "status": "7 components · 20 methods · 10 undocumented", "dangling": [], "page": {"lede": null, "caption": null, "default": "pipeline:place_order"}}</script>
+<script>
+(function () {
+  "use strict";
+  const NS = "http://www.w3.org/2000/svg";
+  const D = JSON.parse(document.getElementById("atlas-data").textContent);
+  const svg = document.getElementById("map");
+  const canvas = document.getElementById("canvas");
+  const pop = document.getElementById("pop");
+  const popBody = document.getElementById("pop-body");
+  // same constants as atlas.py
+  const ROW_H = 22, FIELD_ROW_H = 18, HEAD_H = 40;
+
+  function el(tag, attrs, parent, text) {
+    const n = document.createElementNS(NS, tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    if (text != null) n.textContent = text;
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+
+  document.getElementById("eyebrow").textContent =
+    D.source + " · " + D.lines.toLocaleString("en-US") + " lines";
+  document.getElementById("status").textContent = D.status;
+  if (D.dangling.length) {
+    document.getElementById("dangling-box").hidden = false;
+    document.getElementById("dangling-count").textContent = D.dangling.length + " to fix";
+    const ul = document.getElementById("dangling");
+    D.dangling.forEach(t => { const li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
+  }
+  svg.setAttribute("viewBox", D.viewBox.join(" "));
+  svg.setAttribute("aria-label", "Component map of the " + D.package + " package: " +
+    D.components.map(c => c.name).join(", ") + ".");
+
+  const edgesG = el("g", {}, svg);
+  const rows = {}, members = {};
+
+  for (const c of D.components) {
+    const g = el("g", { class: c.kind }, svg);
+    el("rect", { class: "box", x: c.x, y: c.y, width: c.w, height: c.h, rx: 6 }, g);
+    const head = el("g", { class: "hrow", tabindex: "0", role: "button", "data-k": c.key, "aria-label": c.kind + " " + c.name }, g);
+    el("rect", { x: c.x + 1, y: c.y + 1, width: c.w - 2, height: HEAD_H - 2, rx: 5 }, head);
+    if (c.kind === "protocol") {
+      el("text", { class: "t-stereo", x: c.x + 12, y: c.y + 15 }, head, "«protocol»");
+      el("text", { class: "t-name", x: c.x + 82, y: c.y + 16 }, head, c.name);
+    } else {
+      el("text", { class: "t-name", x: c.x + 12, y: c.y + 18 }, head, c.name + (c.kind === "module" ? "  (module)" : ""));
+    }
+    el("text", { class: "t-file", x: c.x + 12, y: c.y + 33 }, head, c.file);
+    rows[c.key] = head;
+    members[c.key] = { c: c, head: true };
+    let y = c.y + HEAD_H;
+    el("line", { class: "sep", x1: c.x, x2: c.x + c.w, y1: y, y2: y }, g);
+    if (c.fields.length) {
+      c.fields.forEach((f, i) => el("text", { class: "t-field", x: c.x + 12, y: y + 15 + i * FIELD_ROW_H }, g, f));
+      y += c.fieldsH;
+      el("line", { class: "sep", x1: c.x, x2: c.x + c.w, y1: y, y2: y }, g);
+    }
+    const colW = (c.w - 12) / c.cols;
+    c.members.forEach((m, i) => {
+      const r = Math.floor(i / c.cols), col = i % c.cols;
+      const rx = c.x + 6 + col * colW, ry = y + 4 + r * ROW_H;
+      const row = el("g", { class: "mrow", tabindex: "0", role: "button", "data-k": m.k, "aria-label": m.sig }, g);
+      el("rect", { x: rx, y: ry, width: colW - 2, height: 20 }, row);
+      el("text", { x: rx + 6, y: ry + 14 }, row, m.label);
+      rows[m.k] = row;
+      members[m.k] = { c: c, m: m };
+    });
+  }
+
+  for (const e of D.edges) {
+    const cls = "edge" + (e.realize ? " realize" : "") + (e.hot ? " hot" : "");
+    el("path", { class: cls, d: e.d, "marker-end": e.realize ? "url(#a-real)" : e.hot ? "url(#a-hot)" : "url(#a-call)" }, edgesG);
+    if (e.label) el("text", { class: "lbl" + (e.hot ? " hot" : ""), x: e.lx, y: e.ly, "text-anchor": e.anchor }, edgesG, e.label);
+    if (e.label2) el("text", { class: "lbl", x: e.lx, y: e.ly2, "text-anchor": e.anchor }, edgesG, e.label2);
+  }
+
+  function esc(s) { return String(s).replace(/[&<>]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[ch])); }
+
+  const MARGIN = 8, GAP = 8;
+  const phone = window.matchMedia("(max-width: 599.98px)");
+  let current = null;
+
+  const list = a => a.map(esc).join(", ");
+
+  function fillHead(c) {
+    pop.setAttribute("aria-label", c.kind + " " + c.name);
+    popBody.innerHTML =
+      '<div class="kicker">' + esc(c.kind) + "</div>" +
+      '<div class="sig">' + esc(c.name) + "</div>" +
+      (c.bases.length ? '<div class="tags">' + c.bases.map(b => '<span class="tag">' + esc(b) + "</span>").join("") + "</div>" : "") +
+      (c.doc ? "<p>" + esc(c.doc) + "</p>" : '<p class="muted">No docs</p>') +
+      (c.notes.length ? "<ul>" + c.notes.map(x => "<li>" + esc(x) + "</li>").join("") + "</ul>" : "") +
+      (c.implements.length ? '<div class="where">implements ' + list(c.implements) + "</div>" : "") +
+      (c.implementedBy.length ? '<div class="where">implemented by ' + list(c.implementedBy) + "</div>" : "") +
+      '<div class="where">' + esc(c.file.split(":")[0] + ":" + c.line) + "</div>";
+  }
+
+  // ---- Python source block: tiny hand-written tokenizer, DOM built with textContent only (never innerHTML)
+  const KW = new Set(("and as assert async await break class continue def del elif else except finally for from global if import in is " +
+    "lambda nonlocal not or pass raise return try while with yield").split(" "));
+  const BUILTIN = new Set(("None True False self cls print len range str int float bool list dict set tuple bytes isinstance super type " +
+    "min max sum any all sorted enumerate zip map filter open getattr setattr hasattr repr iter next id").split(" "));
+  const RE_STR = /(?:[rRbBuUfF]{1,2})?(?:"""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|"(?:\\[\s\S]|[^"\\\n])*(?:"|(?=\n)|$)|'(?:\\[\s\S]|[^'\\\n])*(?:'|(?=\n)|$))/y;
+  const RE_COM = /#[^\n]*/y;
+  const RE_DEC = /@[A-Za-z_][\w.]*/y;
+  const RE_NUM = /(?:0[xX][\da-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d+)?[jJ]?)/y;
+  const RE_ID = /[\p{L}_][\p{L}\p{N}_]*/uy;
+
+  // -> array of lines, each an array of [cls, text]; cls "" is plain text
+  function tokenize(src) {
+    const toks = [];
+    let i = 0, atLineStart = true, afterDef = false;
+    const n = src.length;
+    const push = (cls, text) => {
+      if (!text) return;
+      const last = toks[toks.length - 1];
+      if (last && last[0] === cls && !cls) last[1] += text; else toks.push([cls, text]);
+    };
+    const m = (re) => { re.lastIndex = i; const r = re.exec(src); return r && r.index === i && r[0].length ? r[0] : null; };
+    while (i < n) {
+      const ch = src[i];
+      let t;
+      if (ch === "\n") { push("", ch); i++; atLineStart = true; continue; }
+      if (ch === " " || ch === "\t") { push("", ch); i++; continue; }
+      if (ch === "#" && (t = m(RE_COM))) { push("t-c", t); i += t.length; atLineStart = false; continue; }
+      if (ch === "@" && atLineStart && (t = m(RE_DEC))) { push("t-d", t); i += t.length; atLineStart = false; continue; }
+      atLineStart = false;
+      if ((t = m(RE_STR))) { push("t-s", t); i += t.length; continue; }
+      if ((t = m(RE_ID))) {
+        let cls = "";
+        if (afterDef) cls = "t-d";
+        else if (KW.has(t)) cls = "t-k";
+        else if (BUILTIN.has(t)) cls = "t-n";
+        afterDef = t === "def" || t === "class";
+        push(cls, t); i += t.length; continue;
+      }
+      afterDef = false;
+      if ((/\d/.test(ch) || (ch === "." && /\d/.test(src[i + 1] || ""))) && (t = m(RE_NUM))) { push("t-n", t); i += t.length; continue; }
+      push("", ch); i++;
+    }
+    const lines = [[]];
+    for (const [cls, text] of toks) {
+      text.split("\n").forEach((part, k) => {
+        if (k) lines.push([]);
+        if (part) lines[lines.length - 1].push([cls, part]);
+      });
+    }
+    return lines;
+  }
+
+  function codeLines(src) {
+    try { return tokenize(src); }
+    catch (e) { return src.split("\n").map(l => [["", l]]); }
+  }
+
+  function codeBlock(m) {
+    const fig = document.createElement("figure");
+    fig.className = "code";
+    const cap = document.createElement("div");
+    cap.className = "code-cap";
+    const where = document.createElement("div");
+    where.className = "where";
+    where.textContent = m.file + ":" + m.line;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "copy";
+    btn.textContent = "Copy";
+    cap.append(where, btn);
+    const wrap = document.createElement("div");
+    wrap.className = "codewrap";
+    const pre = document.createElement("pre");
+    const code = document.createElement("code");
+    const lines = codeLines(m.source);
+    const first = m.start_line || m.line;
+    code.style.setProperty("--gw", String(String(first + lines.length - 1).length));
+    lines.forEach((toks, i) => {
+      const ln = document.createElement("span");
+      ln.className = "l";
+      ln.dataset.n = String(first + i);
+      toks.forEach(([cls, text]) => {
+        if (!cls) { ln.appendChild(document.createTextNode(text)); return; }
+        const s = document.createElement("span");
+        s.className = cls;
+        s.textContent = text;
+        ln.appendChild(s);
+      });
+      code.appendChild(ln);
+      if (i < lines.length - 1) code.appendChild(document.createTextNode("\n"));
+    });
+    pre.appendChild(code);
+    wrap.appendChild(pre);
+    fig.append(cap, wrap);
+    let timer = 0;
+    const done = () => {
+      btn.textContent = "Copied";
+      clearTimeout(timer);
+      timer = setTimeout(() => { btn.textContent = "Copy"; }, 1400);
+    };
+    const selectIt = () => {
+      let ok = false;
+      try {
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        const r = document.createRange();
+        r.selectNodeContents(code);
+        sel.addRange(r);
+        ok = !!document.execCommand && document.execCommand("copy");
+      } catch (e) { /* the selection stays as the manual fallback */ }
+      if (ok) done();
+    };
+    btn.addEventListener("click", () => {
+      try {
+        navigator.clipboard.writeText(code.textContent).then(done, selectIt);
+      } catch (e) { selectIt(); }
+    });
+    return fig;
+  }
+
+  function fill(hit) {
+    pop.classList.toggle("wide", !hit.head && !!hit.m.source);
+    if (hit.head) return fillHead(hit.c);
+    const m = hit.m;
+    pop.setAttribute("aria-label", hit.c.name + " " + m.sig);
+    popBody.innerHTML =
+      '<div class="kicker">' + esc(hit.c.name) + "</div>" +
+      '<div class="sig">' + esc(m.sig) + "</div>" +
+      (m.async ? '<div class="tags"><span class="tag">async</span></div>' : "") +
+      (m.doc ? "<p>" + esc(m.doc) + "</p>" : '<p class="muted">No docs</p>') +
+      (m.notes.length ? "<ul>" + m.notes.map(x => "<li>" + esc(x) + "</li>").join("") + "</ul>" : "") +
+      (m.source ? "" : '<div class="where">' + esc(m.file + ":" + m.line) + "</div>");
+    if (m.source) popBody.appendChild(codeBlock(m));
+  }
+
+  function place() {
+    if (!current) return;
+    const row = rows[current];
+    const a = row.getBoundingClientRect(), v = canvas.getBoundingClientRect();
+    if (a.bottom < v.top || a.top > v.bottom || a.right < v.left || a.left > v.right) { close(); return; }
+    const sheet = phone.matches;
+    pop.classList.toggle("sheet", sheet);
+    if (sheet) { pop.style.left = pop.style.top = ""; return; }
+    const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+    const w = pop.offsetWidth, h = pop.offsetHeight;
+    let left = a.right + GAP;
+    if (left + w > vw - MARGIN) left = a.left - GAP - w;
+    left = Math.max(MARGIN, Math.min(left, vw - w - MARGIN));
+    const top = Math.max(MARGIN, Math.min(a.top, vh - h - MARGIN));
+    pop.style.left = left + "px";
+    pop.style.top = top + "px";
+  }
+
+  function open(key) {
+    const hit = members[key];
+    if (!hit) return;
+    if (current) rows[current].classList.remove("on");
+    current = key;
+    rows[key].classList.add("on");
+    fill(hit);
+    pop.hidden = false;
+    pop.scrollTop = 0;
+    place();
+  }
+
+  function close(refocus) {
+    if (!current) return;
+    const row = rows[current];
+    row.classList.remove("on");
+    current = null;
+    pop.hidden = true;
+    if (refocus) row.focus();
+  }
+
+  function toggle(key) { if (current === key) close(); else open(key); }
+
+  svg.addEventListener("click", ev => {
+    const r = ev.target.closest(".mrow, .hrow");
+    if (r) toggle(r.dataset.k);
+  });
+  svg.addEventListener("keydown", ev => {
+    const r = ev.target.closest && ev.target.closest(".mrow, .hrow");
+    if (r && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); toggle(r.dataset.k); }
+  });
+  document.getElementById("pop-x").addEventListener("click", () => close(true));
+  document.addEventListener("click", ev => {
+    if (!current || pop.contains(ev.target) || (ev.target.closest && ev.target.closest(".mrow, .hrow"))) return;
+    close();
+  });
+  document.addEventListener("keydown", ev => {
+    if (ev.key === "Escape" && current) { ev.preventDefault(); close(true); }
+  });
+  window.addEventListener("resize", place);
+  canvas.addEventListener("scroll", place, { passive: true });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,243 @@
+# Overlay for code-atlas's own atlas (docs/atlas.html): code-atlas mapping itself.
+#   code-atlas build --src src/code_atlas --overlay docs/atlas.toml --out docs/atlas.html
+#   code-atlas check --src src/code_atlas --overlay docs/atlas.toml --out docs/atlas.html
+
+title = "code-atlas Code Atlas"
+ignore = [
+  "code_atlas",           # package __init__ (version string)
+  "code_atlas.__main__",  # `python -m code_atlas` shim
+]
+
+[page]
+default = "build.build_atlas"
+
+# ------------------------------------------------------------------ command line
+
+[[component]]
+id = "cli"
+ref = "code_atlas.cli"
+label = "cli"
+x = 20
+y = 20
+w = 300
+members = ["main", "_parser", "resolve_config", "build", "cmd_build", "cmd_check", "cmd_init"]
+
+[[component]]
+id = "config"
+ref = "code_atlas.cli:Config"
+x = 20
+y = 290
+w = 300
+show_fields = true
+
+[[component]]
+id = "discovery"
+ref = "code_atlas.cli"
+label = "cli: discovery"
+x = 20
+y = 480
+w = 300
+members = ["find_root", "infer_src", "collect_files", "source_label"]
+
+[[component]]
+id = "server"
+ref = "code_atlas.cli"
+label = "cli: serve"
+x = 20
+y = 650
+w = 300
+members = ["cmd_serve", "make_handler", "version"]
+
+# ------------------------------------------------------------------ source model and overlay
+
+[[component]]
+id = "parse"
+ref = "code_atlas.atlas"
+label = "parse"
+x = 440
+y = 20
+w = 320
+members = ["parse_package", "_make_class", "_make_func", "_class_fields", "_imported", "_slice_source"]
+
+[[component]]
+id = "func"
+ref = "code_atlas.atlas:Func"
+x = 880
+y = 20
+w = 280
+show_fields = true
+members = []
+
+[[component]]
+id = "cls"
+ref = "code_atlas.atlas:Cls"
+x = 880
+y = 340
+w = 280
+show_fields = true
+members = ["ref"]
+
+[[component]]
+id = "module"
+ref = "code_atlas.atlas:Module"
+x = 880
+y = 590
+w = 280
+show_fields = true
+members = []
+
+[[component]]
+id = "overlay"
+ref = "code_atlas.atlas:Overlay"
+x = 440
+y = 290
+w = 320
+show_fields = true
+members = []
+
+[[component]]
+id = "loader"
+ref = "code_atlas.atlas"
+label = "load_overlay"
+x = 440
+y = 480
+w = 320
+members = ["load_overlay", "_need"]
+
+# ------------------------------------------------------------------ build, layout, routing
+
+[[component]]
+id = "build"
+ref = "code_atlas.atlas"
+label = "build"
+x = 1280
+y = 20
+w = 320
+members = ["build_atlas", "_member_pool", "_derive_realize", "_apply_docs", "_component_json", "_find_member_key"]
+
+[[component]]
+id = "layout"
+ref = "code_atlas.atlas"
+label = "auto-placement"
+x = 1280
+y = 340
+w = 320
+members = ["_related", "_auto_slot", "_auto_width", "_auto_id", "_fit_label"]
+
+[[component]]
+id = "routing"
+ref = "code_atlas.atlas"
+label = "routing"
+x = 1280
+y = 590
+w = 320
+members = ["_route_edges", "_route_one", "_search", "_auto_sides", "_label_pos", "_crossings"]
+
+[[component]]
+id = "box"
+ref = "code_atlas.atlas:Box"
+x = 1700
+y = 590
+w = 200
+show_fields = true
+members = []
+
+[[component]]
+id = "atlas"
+ref = "code_atlas.atlas:Atlas"
+x = 1700
+y = 20
+w = 200
+show_fields = true
+members = []
+
+[[component]]
+id = "report"
+ref = "code_atlas.atlas:Report"
+x = 1700
+y = 200
+w = 300
+show_fields = true
+members = ["status", "format"]
+
+[[component]]
+id = "render"
+ref = "code_atlas.atlas"
+label = "render"
+x = 1700
+y = 480
+w = 200
+members = ["render_atlas", "embed_json"]
+
+# ------------------------------------------------------------------ edges
+
+[[edge]]
+from = "cli"
+to = "config"
+
+[[edge]]
+from = "cli"
+to = "discovery"
+label = "collect_files"
+
+[[edge]]
+from = "cli"
+to = "build"
+label = "build_atlas(...)"
+hot = true
+
+[[edge]]
+from = "cli"
+to = "render"
+label = "render_atlas"
+
+[[edge]]
+from = "server"
+to = "cli"
+label = "build(cfg)"
+
+[[edge]]
+from = "build"
+to = "parse"
+label = "parse_package"
+hot = true
+
+[[edge]]
+from = "build"
+to = "loader"
+label = "load_overlay"
+
+[[edge]]
+from = "build"
+to = "layout"
+
+[[edge]]
+from = "build"
+to = "routing"
+label = "_route_edges"
+hot = true
+
+[[edge]]
+from = "build"
+to = "atlas"
+
+[[edge]]
+from = "parse"
+to = "module"
+
+[[edge]]
+from = "loader"
+to = "overlay"
+
+[[edge]]
+from = "routing"
+to = "box"
+
+[[edge]]
+from = "render"
+to = "atlas"
+
+# ------------------------------------------------------------------ docs (docstrings in code always win)
+
+[docs."build.build_atlas"]
+text = "Parses the package, applies the overlay, auto-places what the overlay leaves out, derives implements edges, routes arrows and returns the page data plus the drift report."
